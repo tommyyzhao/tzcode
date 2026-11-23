@@ -397,8 +397,8 @@ export default function FileBrowserPanel({
       }
       if (changed) {
         writeExpandedDirectories(expansionRoot, [
-          ...expandedPathsRef.current,
           ...pendingExpandedPaths,
+          ...expandedPathsRef.current,
         ]);
       }
     });

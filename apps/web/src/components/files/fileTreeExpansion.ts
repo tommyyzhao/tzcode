@@ -125,7 +125,7 @@ export function coalesceReentrantCalls(run: () => void): () => void {
 const EXPANDED_DIRECTORIES_STORAGE_KEY = "t3code.fileTreeExpandedDirectories";
 // Roots are kept most recent first and capped so worktrees that come and go do not grow storage.
 const MAX_STORED_ROOTS = 20;
-// Each stored folder is listed again on restore, so a huge expansion must not replay in full.
+// Each stored folder is listed again on restore, so keep only the most recently expanded.
 const MAX_STORED_PATHS_PER_ROOT = 2000;
 const StoredExpandedDirectories = Schema.Array(
   Schema.Struct({ root: Schema.String, paths: Schema.Array(Schema.String) }),
@@ -148,7 +148,7 @@ export function writeExpandedDirectories(root: string, paths: readonly string[])
   const others = readStoredExpandedDirectories().filter((entry) => entry.root !== root);
   const next =
     paths.length > 0
-      ? [{ root, paths: paths.slice(0, MAX_STORED_PATHS_PER_ROOT) }, ...others]
+      ? [{ root, paths: paths.slice(-MAX_STORED_PATHS_PER_ROOT) }, ...others]
       : others;
   try {
     setLocalStorageItem(
