@@ -69,7 +69,6 @@ export function areAllDirectoriesExpanded(
   );
 }
 
-// ponytail: fixed per-click budget; make it adaptive if 500 listings still feel slow over a tunnel.
 export const EXPAND_ALL_BUDGET = 500;
 
 /** Up to `budget` collapsed folders, shallowest first, so a huge tree opens top-down in bounded steps. */

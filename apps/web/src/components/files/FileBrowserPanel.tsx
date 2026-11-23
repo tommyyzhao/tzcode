@@ -6,14 +6,14 @@ import type {
   ContextMenuOpenContext as TreeContextMenuOpenContext,
 } from "@pierre/trees";
 import type { EnvironmentId, ProjectEntry } from "@t3tools/contracts";
-import { FileTree, useFileTree, useFileTreeSearch, useFileTreeSelector } from "@pierre/trees/react";
+import { FileTree, useFileTree, useFileTreeSearch } from "@pierre/trees/react";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";
 import { T, useGT, useMessages } from "gt-react";
 import { ChevronsDownUpIcon, ChevronsUpDownIcon } from "lucide-react";
-import { type Ref, useEffect, useEffectEvent, useRef, useState } from "react";
+import { type Ref, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 
 import { Button } from "~/components/ui/button";
 import { InputGroup, InputGroupInput } from "~/components/ui/input-group";
@@ -334,8 +334,9 @@ export default function FileBrowserPanel({
   const search = useFileTreeSearch(model);
   // Pierre restores the unfiltered tree when a search has no matches.
   const hasNoSearchMatches = search.value.trim().length > 0 && search.matchingPaths.length === 0;
-  const allDirectoriesExpanded = useFileTreeSelector(model, (currentModel) =>
-    areAllDirectoriesExpanded(currentModel, expandableDirectoryPaths),
+  const allDirectoriesExpanded = useSyncExternalStore(
+    (listener) => subscribeOncePerTask(model, listener),
+    () => areAllDirectoriesExpanded(model, expandableDirectoryPaths),
   );
   const expandAllActive = expandBudget !== null || allDirectoriesExpanded;
   const toggleAllDirectories = () => {
@@ -478,7 +479,7 @@ export default function FileBrowserPanel({
     }
   }, [ready, entryKinds, model, treePaths]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- expands every directory in the Pierre tree model while expand-all is on and no search is active
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- expands folders in the Pierre tree model, within the expand-all budget, while no search is active
   useEffect(() => {
     if (!expandBudget || query.trim()) return;
     const paths = nextDirectoriesToExpand(model, expandableDirectoryPaths, expandBudget);
@@ -605,7 +606,7 @@ export default function FileBrowserPanel({
                 />
               }
             >
-              {allDirectoriesExpanded ? (
+              {expandAllActive ? (
                 <ChevronsDownUpIcon className="size-3.5" />
               ) : (
                 <ChevronsUpDownIcon className="size-3.5" />
@@ -627,11 +628,10 @@ export default function FileBrowserPanel({
         </button>
       ) : null}
       {expandBudget === 0 && !allDirectoriesExpanded && !query.trim() ? (
-        <div
-          role="status"
-          className="flex items-center gap-2 px-3 py-1 text-xs text-muted-foreground"
-        >
-          <T>Some folders are still collapsed.</T>
+        <div className="flex flex-wrap items-center gap-x-2 px-3 py-1 text-xs text-muted-foreground">
+          <span role="status">
+            <T>Some folders are still collapsed.</T>
+          </span>
           <Button
             type="button"
             size="micro"
@@ -639,16 +639,6 @@ export default function FileBrowserPanel({
             onClick={() => setExpandBudget(EXPAND_ALL_BUDGET)}
           >
             <T>Expand more</T>
-          </Button>
-        </div>
-      ) : expandBudget !== null && expandBudget > 0 && loadingDirectories.size > 0 ? (
-        <div
-          role="status"
-          className="flex items-center gap-2 px-3 py-1 text-xs text-muted-foreground"
-        >
-          <T>Expanding folders…</T>
-          <Button type="button" size="micro" variant="ghost" onClick={() => setExpandBudget(0)}>
-            <T>Stop</T>
           </Button>
         </div>
       ) : null}
