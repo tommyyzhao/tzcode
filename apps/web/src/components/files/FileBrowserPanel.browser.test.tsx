@@ -322,6 +322,36 @@ describe("FileBrowserPanel", () => {
     await vi.waitFor(() => expect(findTreeRow("src/")).not.toBeNull());
     await vi.waitFor(() => expect(findTreeRow("src/")!.getAttribute("aria-expanded")).toBe("true"));
   });
+  it("expand all opens a bounded batch and says when folders remain", async () => {
+    const folders = Array.from({ length: 600 }, (_, index): ProjectEntry => {
+      return { path: `big${String(index).padStart(3, "0")}`, kind: "directory" };
+    });
+    using _listing = withDirectoryListing(folders);
+    const load = vi.fn(() => Promise.resolve());
+    directory.load = load;
+    using _load = { [Symbol.dispose]: () => (directory.load = () => Promise.resolve()) };
+    await using _screen = await render(
+      <FileBrowserPanel
+        environmentId={EnvironmentId.make("env-files")}
+        cwd="/expand-all-budget"
+        projectName="repo"
+        selectedPath={null}
+        selectedPathRevealId={0}
+        onOpenFile={() => {}}
+        workspaceMutationId={null}
+      />,
+      { container: sizedContainer() },
+    );
+    await vi.waitFor(() => expect(findTreeRow("big000/")).not.toBeNull());
+    await userEvent.click(page.getByRole("button", { name: "Expand all folders" }));
+
+    const expandMore = page.getByRole("button", { name: "Expand more" });
+    await expect.element(expandMore).toBeVisible();
+    expect(load).toHaveBeenCalledTimes(500);
+    await userEvent.click(expandMore);
+    await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(600));
+    await expect.element(expandMore).not.toBeInTheDocument();
+  });
   describe("revealing a folder while folders above it are still loading", () => {
     const roots = Array.from({ length: 12 }, (_, index): ProjectEntry => {
       return { path: `d${String(index).padStart(2, "0")}`, kind: "directory" };

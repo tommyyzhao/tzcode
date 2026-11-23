@@ -69,6 +69,26 @@ export function areAllDirectoriesExpanded(
   );
 }
 
+// ponytail: fixed per-click budget; make it adaptive if 500 listings still feel slow over a tunnel.
+export const EXPAND_ALL_BUDGET = 500;
+
+/** Up to `budget` collapsed folders, shallowest first, so a huge tree opens top-down in bounded steps. */
+export function nextDirectoriesToExpand(
+  model: FileTreeExpansionModel,
+  directoryPaths: readonly string[],
+  budget: number,
+): string[] {
+  if (budget <= 0) return [];
+  const depth = (path: string) => path.split("/").length;
+  return directoryPaths
+    .filter((path) => {
+      const item = asDirectoryHandle(model.getItem(path));
+      return item !== null && !item.isExpanded();
+    })
+    .toSorted((a, b) => depth(a) - depth(b))
+    .slice(0, budget);
+}
+
 export function setAllDirectoriesExpanded(
   model: FileTreeExpansionModel,
   directoryPaths: readonly string[],
@@ -106,6 +126,8 @@ export function coalesceReentrantCalls(run: () => void): () => void {
 const EXPANDED_DIRECTORIES_STORAGE_KEY = "t3code.fileTreeExpandedDirectories";
 // Roots are kept most recent first and capped so worktrees that come and go do not grow storage.
 const MAX_STORED_ROOTS = 20;
+// Each stored folder is listed again on restore, so a huge expansion must not replay in full.
+const MAX_STORED_PATHS_PER_ROOT = 2000;
 const StoredExpandedDirectories = Schema.Array(
   Schema.Struct({ root: Schema.String, paths: Schema.Array(Schema.String) }),
 );
@@ -125,7 +147,10 @@ export function readExpandedDirectories(root: string): readonly string[] {
 
 export function writeExpandedDirectories(root: string, paths: readonly string[]): void {
   const others = readStoredExpandedDirectories().filter((entry) => entry.root !== root);
-  const next = paths.length > 0 ? [{ root, paths }, ...others] : others;
+  const next =
+    paths.length > 0
+      ? [{ root, paths: paths.slice(0, MAX_STORED_PATHS_PER_ROOT) }, ...others]
+      : others;
   try {
     setLocalStorageItem(
       EXPANDED_DIRECTORIES_STORAGE_KEY,

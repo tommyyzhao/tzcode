@@ -38,8 +38,11 @@ import { createFileTreeDragMentionController } from "./fileTreeDragMention";
 import {
   areAllDirectoriesExpanded,
   coalesceReentrantCalls,
+  EXPAND_ALL_BUDGET,
+  nextDirectoriesToExpand,
   readExpandedDirectories,
   setAllDirectoriesExpanded,
+  subscribeOncePerTask,
   writeExpandedDirectories,
 } from "./fileTreeExpansion";
 import { buildFileTreePathUpdates, shouldRebuildFileTree } from "./fileTreePathReconciliation";
@@ -184,7 +187,8 @@ export default function FileBrowserPanel({
     loadingDirectories,
   } = useDirectoryEntries(environmentId, cwd);
   const [query, setQuery] = useState("");
-  const [expandAll, setExpandAll] = useState(false);
+  // Folders expand all may still open; null when it is off. A budget keeps huge trees from freezing.
+  const [expandBudget, setExpandBudget] = useState<number | null>(null);
   const pathSearch = useProjectPathSearch(
     { environmentId, cwd: hostFolder ? null : cwd, query: query.slice(0, 256) },
     200,
@@ -333,14 +337,14 @@ export default function FileBrowserPanel({
   const allDirectoriesExpanded = useFileTreeSelector(model, (currentModel) =>
     areAllDirectoriesExpanded(currentModel, expandableDirectoryPaths),
   );
+  const expandAllActive = expandBudget !== null || allDirectoriesExpanded;
   const toggleAllDirectories = () => {
-    const expanded = !(expandAll || allDirectoriesExpanded);
-    setExpandAll(expanded);
-    setAllDirectoriesExpanded(
-      model,
-      expanded ? expandableDirectoryPaths : directoryPaths,
-      expanded,
-    );
+    if (expandAllActive) {
+      setExpandBudget(null);
+      setAllDirectoriesExpanded(model, directoryPaths, false);
+    } else {
+      setExpandBudget(EXPAND_ALL_BUDGET);
+    }
   };
   const closeSearch = () => {
     setQuery("");
@@ -386,7 +390,7 @@ export default function FileBrowserPanel({
             void load(path.replace(/\/$/, ""));
           }
         } else {
-          if (item?.isDirectory() && expandedPathsRef.current.has(path)) setExpandAll(false);
+          if (item?.isDirectory() && expandedPathsRef.current.has(path)) setExpandBudget(null);
           if (expandedPathsRef.current.delete(path)) changed = true;
         }
       }
@@ -398,7 +402,8 @@ export default function FileBrowserPanel({
       }
     });
     loadExpanded();
-    return model.subscribe(loadExpanded);
+    // Expand all opens hundreds of folders at once; one scan and one storage write for all of them.
+    return subscribeOncePerTask(model, loadExpanded);
   }, [directoryPaths, expansionRoot, load, model, pendingExpandedPaths]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pushes ignored-file status into the imperative Pierre tree model
   useEffect(() => {
@@ -475,9 +480,13 @@ export default function FileBrowserPanel({
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- expands every directory in the Pierre tree model while expand-all is on and no search is active
   useEffect(() => {
-    if (expandAll && !query.trim())
-      setAllDirectoriesExpanded(model, expandableDirectoryPaths, true);
-  }, [expandableDirectoryPaths, expandAll, model, query]);
+    if (!expandBudget || query.trim()) return;
+    const paths = nextDirectoriesToExpand(model, expandableDirectoryPaths, expandBudget);
+    if (paths.length === 0) return;
+    setAllDirectoriesExpanded(model, paths, true);
+    // oxlint-disable-next-line react/set-state-in-effect -- spends the budget on folders the imperative tree model just expanded.
+    setExpandBudget(expandBudget - paths.length);
+  }, [expandableDirectoryPaths, expandBudget, model, query]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reveals an externally selected path in the Pierre tree model by expanding, selecting and scrolling
   useEffect(() => {
@@ -590,9 +599,7 @@ export default function FileBrowserPanel({
                   size="icon-xs"
                   variant="ghost"
                   aria-label={
-                    expandAll || allDirectoriesExpanded
-                      ? gt("Collapse all folders")
-                      : gt("Expand all folders")
+                    expandAllActive ? gt("Collapse all folders") : gt("Expand all folders")
                   }
                   onClick={toggleAllDirectories}
                 />
@@ -605,9 +612,7 @@ export default function FileBrowserPanel({
               )}
             </TooltipTrigger>
             <TooltipPopup>
-              {expandAll || allDirectoriesExpanded
-                ? gt("Collapse all folders")
-                : gt("Expand all folders")}
+              {expandAllActive ? gt("Collapse all folders") : gt("Expand all folders")}
             </TooltipPopup>
           </Tooltip>
         ) : null}
@@ -620,6 +625,32 @@ export default function FileBrowserPanel({
         >
           {gt("{error} Click to retry.", { error: error ?? pathSearch.error })}
         </button>
+      ) : null}
+      {expandBudget === 0 && !allDirectoriesExpanded && !query.trim() ? (
+        <div
+          role="status"
+          className="flex items-center gap-2 px-3 py-1 text-xs text-muted-foreground"
+        >
+          <T>Some folders are still collapsed.</T>
+          <Button
+            type="button"
+            size="micro"
+            variant="ghost"
+            onClick={() => setExpandBudget(EXPAND_ALL_BUDGET)}
+          >
+            <T>Expand more</T>
+          </Button>
+        </div>
+      ) : expandBudget !== null && expandBudget > 0 && loadingDirectories.size > 0 ? (
+        <div
+          role="status"
+          className="flex items-center gap-2 px-3 py-1 text-xs text-muted-foreground"
+        >
+          <T>Expanding folders…</T>
+          <Button type="button" size="micro" variant="ghost" onClick={() => setExpandBudget(0)}>
+            <T>Stop</T>
+          </Button>
+        </div>
       ) : null}
       {query.trim() && pathSearch.truncated && !pathSearch.isPending ? (
         <div className="px-3 py-1 text-xs text-muted-foreground">
