@@ -1,9 +1,11 @@
 import type { RelayEnvironmentStatusResponse } from "@t3tools/contracts/relay";
+import { type EnvironmentId, WS_METHODS } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as Option from "effect/Option";
+import * as Semaphore from "effect/Semaphore";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { RelayConnectionRegistration } from "./catalog.ts";
 import { orchestrationProtocolCompatibilityError } from "./compatibility.ts";
@@ -14,6 +16,9 @@ import * as ConnectionDriver from "./driver.ts";
 import * as EnvironmentRegistry from "./registry.ts";
 import * as ConnectionOnboarding from "./onboarding.ts";
 import { connectionRoutes, hasRelayRoute, isRelayLearnedRoute } from "./routes.ts";
+import * as EnvironmentSupervisor from "./supervisor.ts";
+import * as Persistence from "../platform/persistence.ts";
+import { requestGuarded } from "../rpc/client.ts";
 import * as PlatformConnectionSource from "../platform/source.ts";
 import * as RelayEnvironmentDiscovery from "../relay/discovery.ts";
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
@@ -178,6 +183,91 @@ const adoptDiscoveredEnvironments = Effect.fn("connection.adoptDiscoveredEnviron
   },
 );
 
+/**
+ * Pairs this client with every machine a connected environment holds a link to, so a machine
+ * linked once shows up on all devices. Machines removed on this device stay removed.
+ */
+export const adoptLinkedEnvironments = Effect.fn("connection.adoptLinkedEnvironments")(
+  function* () {
+    const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+    const onboarding = yield* ConnectionOnboarding.ConnectionOnboarding;
+    const storage = yield* Persistence.ConnectionTargetStore;
+    // Two environments linking the same machine must not pair it twice.
+    const lock = yield* Semaphore.make(1);
+    const followed = new Set<EnvironmentId>();
+    const scope = yield* Effect.scope;
+
+    const pair = Effect.fnUntraced(function* (via: EnvironmentId, environmentId: EnvironmentId) {
+      if ((yield* SubscriptionRef.get(registry.entries)).has(environmentId)) return;
+      if ((yield* storage.listRemoved).includes(environmentId)) return;
+      const pairing = yield* registry.run(
+        via,
+        requestGuarded(WS_METHODS.peerLinksPairClient, { environmentId }),
+      );
+      if (pairing.type !== "credential") return;
+      for (const host of pairing.urls) {
+        if (!(yield* onboarding.reaches({ host, environmentId }))) continue;
+        yield* onboarding.registerPairing({
+          host,
+          pairingCode: pairing.credential,
+          expectedEnvironmentId: environmentId,
+        });
+        return;
+      }
+    });
+
+    // ponytail: reads links once per session; a link made later appears after a reconnect.
+    const adopt = Effect.fnUntraced(function* (via: EnvironmentId) {
+      const { links } = yield* registry.run(via, requestGuarded(WS_METHODS.peerLinksList, {}));
+      yield* Effect.forEach(
+        links,
+        (link) =>
+          lock
+            .withPermits(1)(pair(via, link.environmentId))
+            .pipe(
+              Effect.catchCause((cause) =>
+                Effect.logDebug("Could not save a linked environment.", {
+                  environmentId: link.environmentId,
+                  cause,
+                }),
+              ),
+            ),
+        { discard: true },
+      );
+    });
+
+    const sessions = Stream.unwrap(
+      Effect.map(EnvironmentSupervisor.EnvironmentSupervisor, (supervisor) =>
+        SubscriptionRef.changes(supervisor.session),
+      ),
+    );
+
+    yield* SubscriptionRef.changes(registry.entries).pipe(
+      Stream.runForEach((entries) =>
+        Effect.forEach(
+          [...entries.keys()].filter((id) => !followed.has(id)),
+          (via) => {
+            followed.add(via);
+            return registry.followStream(via, sessions).pipe(
+              Stream.filter(Option.isSome),
+              Stream.runForEach(() =>
+                adopt(via).pipe(
+                  // A viewer session or an older server has no links to read.
+                  Effect.catchCause((cause) =>
+                    Effect.logDebug("Could not read linked environments.", { via, cause }),
+                  ),
+                ),
+              ),
+              Effect.forkIn(scope),
+            );
+          },
+          { discard: true },
+        ),
+      ),
+    );
+  },
+);
+
 export type ConnectionLayerOptions = RpcSession.RpcSessionOptions &
   RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorizationOptions & {
     readonly routeOrder?: ConnectionDriver.RouteOrder;
@@ -233,7 +323,12 @@ export function layerWithOptions(options: ConnectionLayerOptions) {
       );
       yield* Deferred.await(platformApplied).pipe(
         Effect.timeoutOption("10 seconds"),
-        Effect.andThen(adoptDiscoveredEnvironments()),
+        Effect.andThen(
+          Effect.all([adoptDiscoveredEnvironments(), adoptLinkedEnvironments()], {
+            concurrency: "unbounded",
+            discard: true,
+          }),
+        ),
         Effect.forkScoped,
       );
     }).pipe(Effect.withSpan("clientRuntime.connection.application.start")),
