@@ -5,7 +5,7 @@ import type {
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadStreamItem,
 } from "@t3tools/contracts/orchestrationV2";
-import type { PeerLinkClientPairingResult } from "@t3tools/contracts/peerLink";
+import type { PeerLinkClientPairingResult, PeerLinkSummary } from "@t3tools/contracts/peerLink";
 import * as Deferred from "effect/Deferred";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -117,6 +117,38 @@ export async function connectLinkedEnvironment(options: {
   return (await options.pair({ host, pairingCode: pairing.credential }))
     ? { type: "connected" }
     : { type: "manual", label, host };
+}
+
+/** A machine an environment links to at full access that this client has no connection to. */
+export interface ConnectableLinkedMachine {
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+  readonly address: string | null;
+  /** The environments whose link can get this client a pairing. */
+  readonly viaEnvironmentIds: ReadonlyArray<EnvironmentId>;
+}
+
+export function connectableLinkedMachines(
+  hosts: ReadonlyArray<{
+    readonly environmentId: EnvironmentId;
+    readonly links: ReadonlyArray<PeerLinkSummary>;
+  }>,
+  saved: ReadonlySet<EnvironmentId>,
+): ReadonlyArray<ConnectableLinkedMachine> {
+  const machines = new Map<EnvironmentId, ConnectableLinkedMachine>();
+  for (const host of hosts) {
+    for (const link of host.links) {
+      if (link.access !== "full-access" || saved.has(link.environmentId)) continue;
+      const known = machines.get(link.environmentId);
+      machines.set(link.environmentId, {
+        environmentId: link.environmentId,
+        label: known?.label ?? link.label,
+        address: known?.address ?? link.urls[0] ?? null,
+        viaEnvironmentIds: [...(known?.viaEnvironmentIds ?? []), host.environmentId],
+      });
+    }
+  }
+  return [...machines.values()];
 }
 
 const hasStringField = <K extends string>(value: unknown, key: K): value is Record<K, string> =>

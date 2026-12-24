@@ -220,6 +220,44 @@ const linkedEnvironmentConnectAtom = Atom.family((key: string) =>
   ),
 );
 
+const quiet = { reportFailure: false, reportDefect: false } as const;
+
+/** Pairs this client with a machine through an environment's link to it. */
+export function useLinkedPairing() {
+  const requestPairing = useAtomCommand(peerLinkEnvironment.pairClient, quiet);
+  const reaches = useAtomCommand(reachesEnvironment, quiet);
+  const pair = useAtomCommand(connectPairing, quiet);
+  return (input: {
+    /** Null when this client may not ask that environment, which leaves pairing by hand. */
+    readonly viaEnvironmentId: EnvironmentId | null;
+    readonly environmentId: EnvironmentId;
+    readonly label: string;
+  }) =>
+    connectLinkedEnvironment({
+      label: input.label,
+      requestPairing: async () => {
+        if (input.viaEnvironmentId === null) return null;
+        const result = await requestPairing({
+          environmentId: input.viaEnvironmentId,
+          input: { environmentId: input.environmentId },
+        });
+        return result._tag === "Success" ? result.value : null;
+      },
+      reaches: async (host) => {
+        const result = await reaches({ host, environmentId: input.environmentId });
+        return result._tag === "Success" && result.value;
+      },
+      pair: async ({ host, pairingCode }) => {
+        const result = await pair({
+          host,
+          pairingCode,
+          expectedEnvironmentId: input.environmentId,
+        });
+        return result._tag === "Success";
+      },
+    });
+}
+
 /**
  * Connects this client to the environment `surface`'s thread lives in. One step when the linking
  * environment can get a pairing for this client: the thread then opens there, in place of the
@@ -236,10 +274,7 @@ export function useConnectLinkedEnvironment(
   const mayPair = useAtomValue(
     peerLinkEnvironment.pairClient.permissionAtom(surface.viaEnvironmentId),
   );
-  const quiet = { reportFailure: false, reportDefect: false } as const;
-  const requestPairing = useAtomCommand(peerLinkEnvironment.pairClient, quiet);
-  const reaches = useAtomCommand(reachesEnvironment, quiet);
-  const pair = useAtomCommand(connectPairing, quiet);
+  const pairThroughLink = useLinkedPairing();
   const [state, setState] = useAtom(
     linkedEnvironmentConnectAtom(
       `${panelRef === null ? "main" : scopedThreadKey(panelRef)}:${surface.id}`,
@@ -269,29 +304,11 @@ export function useConnectLinkedEnvironment(
       (panelRef === null ||
         selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, panelRef)?.id ===
           surface.id);
-    const outcome = await connectLinkedEnvironment({
+    const outcome = await pairThroughLink({
+      // Without the permission the linking environment refuses; the user can still pair by hand.
+      viaEnvironmentId: mayPair ? surface.viaEnvironmentId : null,
+      environmentId: surface.environmentId,
       label: surface.label,
-      requestPairing: async () => {
-        // Without it the linking environment refuses; the user can still pair by hand.
-        if (!mayPair) return null;
-        const result = await requestPairing({
-          environmentId: surface.viaEnvironmentId,
-          input: { environmentId: surface.environmentId },
-        });
-        return result._tag === "Success" ? result.value : null;
-      },
-      reaches: async (host) => {
-        const result = await reaches({ host, environmentId: surface.environmentId });
-        return result._tag === "Success" && result.value;
-      },
-      pair: async ({ host, pairingCode }) => {
-        const result = await pair({
-          host,
-          pairingCode,
-          expectedEnvironmentId: surface.environmentId,
-        });
-        return result._tag === "Success";
-      },
     }).finally(stopWatchingTab);
     if (outcome.type === "unreachable") {
       setState({ phase: "unreachable", label: outcome.label });

@@ -47,6 +47,7 @@ import {
 import { useAtomCommand } from "~/state/use-atom-command";
 import { accessConfig } from "../auth/ConnectAgentSurface";
 import { ConnectionStatusDot } from "../ConnectionStatusDot";
+import { ConnectLinkedMachineButton } from "./ConnectLinkedMachines";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import {
@@ -218,8 +219,9 @@ function LinkedEnvironmentRow({
           </p>
           <p className="truncate text-xs text-muted-foreground/80">{link.urls.join(", ")}</p>
         </div>
-        {canUnlink ? (
-          <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto sm:justify-end">
+        <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto sm:justify-end">
+          <ConnectLinkedMachineButton environmentId={link.environmentId} />
+          {canUnlink ? (
             <Button
               size="xs"
               variant="destructive-outline"
@@ -228,8 +230,8 @@ function LinkedEnvironmentRow({
             >
               {busy ? gt`Forgetting…` : gt`Forget`}
             </Button>
-          </div>
-        ) : null}
+          ) : null}
+        </div>
       </div>
     </div>
   );

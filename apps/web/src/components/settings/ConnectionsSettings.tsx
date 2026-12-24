@@ -70,6 +70,7 @@ import { EnvironmentIconMenu } from "./EnvironmentIconPicker";
 import { RenameEnvironmentDialog } from "./RenameEnvironmentDialog";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
 import { EnvironmentsMap } from "./EnvironmentsMap";
+import { ConnectAllLinkedMachinesButton } from "./ConnectLinkedMachines";
 import { LinkedEnvironmentsSettings } from "./LinkedEnvironmentsSettings";
 import { textDirection } from "~/textDirection";
 import { type AddEnvironmentPrefill, addEnvironmentPrefillAtom } from "~/state/linkedThreadView";
@@ -1866,6 +1867,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
               <ServerUpdatesAction targets={savedServerUpdateTargets} variant="ghost-muted" />
             ) : null}
             {/* Actions on several machines at once, such as linking several, go here. */}
+            <ConnectAllLinkedMachinesButton />
             <AddEnvironmentDialog
               key={addPrefill?.environmentId ?? "any"}
               open={addBackendDialogOpen || addPrefill !== null}

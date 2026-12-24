@@ -106,7 +106,7 @@ Link two T3 Code machines so agents on one can launch, message, delegate to, and
 - **Access boundary**: Agents never get more permissions on the target than the link's access level or their own thread mode. Below Full access, linked agents can only modify threads they started and skip project setup scripts.
 - **Delegation**: Agents can target a linked machine with `delegate_task`, or ask you to link an unlinked machine via an in-thread approval card.
 
-Your apps also add linked machines by themselves: when one connects to a machine, it pairs with everything that machine links with Full access and can reach directly. A machine you remove from a device stays removed there.
+Your apps also add linked machines by themselves: when one connects to a machine, it pairs with everything that machine links with Full access and can reach directly. A machine you remove from a device stays removed there. To add linked machines yourself, including removed ones, use **Connect all** in **Settings → Environments**, or **Connect** on one machine.
 
 ### Read a linked machine's threads
 

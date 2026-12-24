@@ -23,6 +23,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import {
+  connectableLinkedMachines,
   connectLinkedEnvironment,
   followLinkedThread,
   LINKED_THREAD_RETRY_MS,
@@ -393,5 +394,37 @@ describe("connectLinkedEnvironment", () => {
       label: "VM",
       host: lan,
     });
+  });
+});
+
+describe("connectableLinkedMachines", () => {
+  it("offers each unsaved full-access machine once, with every link to it", () => {
+    const [hubA, hubB, saved, viewer, fresh] = ["a", "b", "saved", "viewer", "fresh"].map((id) =>
+      EnvironmentId.make(id),
+    );
+    const link = (environmentId: EnvironmentId, access: "full-access" | "approval-required") =>
+      ({ environmentId, access, label: environmentId, urls: ["http://x"] }) as never;
+    expect(
+      connectableLinkedMachines(
+        [
+          {
+            environmentId: hubA!,
+            links: [link(saved!, "full-access"), link(fresh!, "full-access")],
+          },
+          {
+            environmentId: hubB!,
+            links: [link(viewer!, "approval-required"), link(fresh!, "full-access")],
+          },
+        ],
+        new Set([saved!]),
+      ),
+    ).toEqual([
+      {
+        environmentId: fresh,
+        label: "fresh",
+        address: "http://x",
+        viaEnvironmentIds: [hubA, hubB],
+      },
+    ]);
   });
 });

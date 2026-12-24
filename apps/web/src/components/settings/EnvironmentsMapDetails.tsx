@@ -39,6 +39,7 @@ import {
   linkNeedsAttention,
   linkTroubleRank,
 } from "@t3tools/client-runtime/environments-map";
+import { ConnectLinkedMachineButton } from "./ConnectLinkedMachines";
 import { peerLinkStatusText, useForgetPeerLink } from "./LinkedEnvironmentsSettings";
 import { savedBackendStatus } from "./SavedEnvironmentRows";
 
@@ -752,20 +753,23 @@ function NodeDetails({
           <Heading detail={gt`Known only through a link`}>
             <span dir={textDirection(node.label)}>{node.label}</span>
           </Heading>
-          <Button
-            size="xs"
-            variant="outline"
-            onClick={() =>
-              onAddEnvironment({
-                environmentId: node.environmentId,
-                label: node.label,
-                host: node.address,
-              })
-            }
-          >
-            <PlusIcon className="size-3" />
-            {gt`Add environment`}
-          </Button>
+          <div className="flex items-center gap-2">
+            <ConnectLinkedMachineButton environmentId={node.environmentId} />
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() =>
+                onAddEnvironment({
+                  environmentId: node.environmentId,
+                  label: node.label,
+                  host: node.address,
+                })
+              }
+            >
+              <PlusIcon className="size-3" />
+              {gt`Add environment`}
+            </Button>
+          </div>
         </div>
         {/* A machine known only through its links is its links, so each one is shown in full. */}
         <div className="space-y-4">
